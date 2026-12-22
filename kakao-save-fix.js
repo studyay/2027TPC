@@ -1,8 +1,9 @@
 /*
- * 2027TPC mobile v7
+ * 2027TPC mobile v8
  * - KakaoTalk: preload and strictly await the original webfont before PNG generation.
  * - LINE / Threads / Instagram / Facebook: same front-first flip and readable original font.
- * - LINE uses a real HTTPS download link; retain the working Kakao/Meta Blob GET path.
+ * - LINE receives a signed binary-attachment URL; keep Kakao/Meta Blob GET unchanged.
+ * - LINE/Meta flip: perspective rotateY in two phases, flat at rest.
  * Load this script after index.js. Requires window.TPC_UPLOAD_URL.
  */
 (() => {
@@ -33,12 +34,12 @@
   let downloadPending = false;
 
   // index.js originally turns off the 3D flip on Instagram/Threads.
-  // Remove that override; use a 2D flip that avoids mirrored or tiny WebView text.
+  // Remove that override; use a staged perspective flip, without persistent 3D text layers.
   if (isSocial) {
     document.documentElement.classList.remove('is-instagram');
     document.documentElement.classList.add('tpc-social');
     const style = document.createElement('style');
-    style.id = 'tpc-social-flip-font-v7';
+    style.id = 'tpc-social-flip-font-v8';
     style.textContent = `
       .tpc-social, .tpc-social body {
         -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
@@ -46,14 +47,17 @@
       .tpc-social .card {
         position: relative; width: min(358px, calc(100vw - 24px)) !important;
         height: auto !important; aspect-ratio: 3 / 4;
-        perspective: none !important;
+        perspective: 1200px !important;
+        -webkit-perspective: 1200px !important;
+        perspective-origin: center center;
       }
       .tpc-social .card-inner {
         position: relative !important; inset: auto !important;
         width: 100%; height: 100%;
-        transform: none !important; transition: none !important;
+        transform: none; transition: none !important;
         transform-style: flat !important;
       }
+      .tpc-social .card.is-flipped .card-inner { transform: none; }
       .tpc-social .card-face {
         display: block !important; position: absolute; inset: 0;
         backface-visibility: visible !important;
@@ -65,14 +69,25 @@
       .tpc-social .card:not(.is-flipped) .card-back { visibility: hidden; opacity: 0; }
       .tpc-social .card.is-flipped .card-front { visibility: hidden; opacity: 0; }
       .tpc-social .card.is-flipped .card-back { visibility: visible; opacity: 1; }
-      .tpc-social .card.tpc-flipping {
-        animation: tpc-flip-v7 680ms ease-in-out both;
-        -webkit-animation: tpc-flip-v7 680ms ease-in-out both;
+      /* Genuine 3D perspective during rotation, but never keep text on a
+         permanently rotated backface. Swap the visible face at the edge. */
+      .tpc-social .card.tpc-turn-out .card-inner {
+        animation: tpc-turn-out-v8 450ms cubic-bezier(.4,0,.6,1) both;
+        will-change: transform;
       }
-      @keyframes tpc-flip-v7 {
-        0% { transform: scaleX(1); }
-        49%, 51% { transform: scaleX(.035); }
-        100% { transform: scaleX(1); }
+      .tpc-social .card.tpc-turn-in .card-inner {
+        animation: tpc-turn-in-v8 450ms cubic-bezier(.4,0,.6,1) both;
+        will-change: transform;
+      }
+      .tpc-social .card { --tpc-away: 90deg; --tpc-enter: -90deg; }
+      .tpc-social .card.tpc-reverse { --tpc-away: -90deg; --tpc-enter: 90deg; }
+      @keyframes tpc-turn-out-v8 {
+        from { transform: rotateY(0deg); }
+        to { transform: rotateY(var(--tpc-away)); }
+      }
+      @keyframes tpc-turn-in-v8 {
+        from { transform: rotateY(var(--tpc-enter)); }
+        to { transform: rotateY(0deg); }
       }
       .tpc-social .back-overlay { padding: 26px 22px !important; }
       .tpc-social #verseText {
@@ -88,7 +103,8 @@
         max-height: none !important;
       }
       @media (prefers-reduced-motion: reduce) {
-        .tpc-social .card.tpc-flipping {
+        .tpc-social .card.tpc-turn-out .card-inner,
+        .tpc-social .card.tpc-turn-in .card-inner {
           animation: none !important; -webkit-animation: none !important;
         }
       }
@@ -278,18 +294,31 @@
           url.searchParams.get('download') !== '1') {
         throw new Error('다운로드 주소가 올바르지 않습니다.');
       }
-      cached = {key, url:url.href};
-      if (isLine && signature() === key) installLineDownloadLink(url.href);
-      return url.href;
+      // In LINE only, use a GET that returns PNG bytes as a binary attachment,
+      // not a raw image URL that LINE's gallery intercepts. Ask LINE to use
+      // the external browser where supported; otherwise the attachment is
+      // still served by the same HTTPS endpoint.
+      let downloadUrl = url.href;
+      if (isLine) {
+        const lineUrl = new URL(data.lineDownloadUrl || '', destination.href);
+        if (lineUrl.origin !== destination.origin ||
+            lineUrl.pathname !== destination.pathname ||
+            !lineUrl.searchParams.get('lineFile')) {
+          throw new Error('LINE 다운로드 서버 업데이트가 필요합니다.');
+        }
+        lineUrl.searchParams.set('openExternalBrowser', '1');
+        downloadUrl = lineUrl.href;
+      }
+      cached = {key, url:downloadUrl};
+      if (isLine && signature() === key) installLineDownloadLink(downloadUrl);
+      return downloadUrl;
     })();
     preparing = {key, promise};
     try { return await promise; }
     finally { if (preparing?.key === key) preparing = null; }
   }
 
-  // LINE may suppress synthetic hidden-link clicks. When ready, replace the
-  // button with an ordinary visible HTTPS anchor with the same appearance.
-  // This is a genuine user-initiated top-level download navigation.
+  // LINE: a direct native click to the signed attachment endpoint; no share sheet.
   function installLineDownloadLink(url) {
     const button = document.getElementById('downloadBtn');
     if (!button) return;
@@ -369,24 +398,44 @@
 
     if (isSocial && card) {
       card.classList.remove('is-flipped');
-      // Capture this card click BEFORE index.js and stage a 2D flip to avoid
-      // the WebView 3D text rendering issue. Keyboard click also works.
+      // Capture the original flip click while keeping all text layout flat
+      // at rest. Each half uses actual perspective rotation of the inner card.
+      const inner = card.querySelector('.card-inner');
       let flipping = false;
+      function runHalf(className, animationName, complete) {
+        let finished = false;
+        let fallback;
+        function finish(event) {
+          if (event && (event.target !== inner || event.animationName !== animationName)) return;
+          if (finished) return;
+          finished = true;
+          clearTimeout(fallback);
+          inner.removeEventListener('animationend', finish);
+          card.classList.remove(className);
+          complete();
+        }
+        inner.addEventListener('animationend', finish);
+        card.classList.add(className);
+        // A throttled or older app WebView might omit animationend.
+        fallback = setTimeout(finish, 520);
+      }
       card.addEventListener('click', event => {
         event.preventDefault();
         event.stopImmediatePropagation();
         if (flipping) return;
-        if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+        if (!inner || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
           card.classList.toggle('is-flipped');
           return;
         }
         flipping = true;
-        card.classList.add('tpc-flipping');
-        setTimeout(() => card.classList.toggle('is-flipped'), 340);
-        setTimeout(() => {
-          card.classList.remove('tpc-flipping');
-          flipping = false;
-        }, 690);
+        card.classList.toggle('tpc-reverse', card.classList.contains('is-flipped'));
+        runHalf('tpc-turn-out', 'tpc-turn-out-v8', () => {
+          card.classList.toggle('is-flipped');
+          runHalf('tpc-turn-in', 'tpc-turn-in-v8', () => {
+            card.classList.remove('tpc-reverse');
+            flipping = false;
+          });
+        });
       }, true);
     }
 
@@ -403,5 +452,5 @@
     }
   });
 
-  window.__TPC_SAVE_FIX = 'mobile-v7-font-gated-line-download';
+  window.__TPC_SAVE_FIX = 'mobile-v8-perspective-line-attachment';
 })();
