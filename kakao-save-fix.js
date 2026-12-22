@@ -1,8 +1,8 @@
 /*
- * 2027TPC mobile v6
- * - KakaoTalk: start PNG rendering/upload on initial page load, before card flip.
- * - Threads / Instagram / Facebook: restore front-first flip and original back font.
- * - Keep the working Vercel Blob GET download and leave Chrome/Naver/desktop untouched.
+ * 2027TPC mobile v7
+ * - KakaoTalk: preload and strictly await the original webfont before PNG generation.
+ * - LINE / Threads / Instagram / Facebook: same front-first flip and readable original font.
+ * - LINE uses a real HTTPS download link; retain the working Kakao/Meta Blob GET path.
  * Load this script after index.js. Requires window.TPC_UPLOAD_URL.
  */
 (() => {
@@ -13,22 +13,32 @@
   const isKakao = /KAKAOTALK/i.test(ua);
   const isMeta = /Instagram|Threads|Barcelona|FBAN|FBAV|FB_IAB|FBIOS|FB4A|Facebook|Messenger/i.test(ua) ||
     /https?:\/\/(?:l\.)?(?:instagram\.com|threads\.(?:net|com)|facebook\.com)\//i.test(referrer);
-  if (!isKakao && !isMeta) return;
+  const isLine = /\bLine(?:\/|\s|$)|\bLIFF\b/i.test(ua) ||
+    /^https?:\/\/(?:[^/]+\.)?(?:line\.me|line-apps\.com)(?:[:/]|$)/i.test(referrer);
+  const isSocial = isMeta || isLine;
+  if (!isKakao && !isSocial) return;
 
   const endpoint = String(window.TPC_UPLOAD_URL || '').trim();
   const MAX_BYTES = 3_700_000;
-  const VERSE_FONT = '"ZEN-SERIF-TTF-Regular", "AppleMyungjo", "Nanum Myeongjo", serif';
+  const FONT_NAME = 'ZEN-SERIF-TTF-Regular';
+  const FONT_URL = 'https://cdn.noonnu.cc/fonts/ZEN-SERIF-TTF-Regular.ttf';
+  const FONT_RETRY_NAME = 'TPC-ZEN-SERIF-Retry';
+  const VERSE_FONT = '"TPC-ZEN-SERIF-Retry", "ZEN-SERIF-TTF-Regular", "AppleMyungjo", "Nanum Myeongjo", serif';
+  let fontReady = false;
+  let fontPromise = null;
+  let fontAttempts = 0;
   let cached = null;
   let preparing = null;
   let statusNode = null;
+  let downloadPending = false;
 
   // index.js originally turns off the 3D flip on Instagram/Threads.
   // Remove that override; use a 2D flip that avoids mirrored or tiny WebView text.
-  if (isMeta) {
+  if (isSocial) {
     document.documentElement.classList.remove('is-instagram');
     document.documentElement.classList.add('tpc-social');
     const style = document.createElement('style');
-    style.id = 'tpc-social-flip-font-v6';
+    style.id = 'tpc-social-flip-font-v7';
     style.textContent = `
       .tpc-social, .tpc-social body {
         -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
@@ -56,10 +66,10 @@
       .tpc-social .card.is-flipped .card-front { visibility: hidden; opacity: 0; }
       .tpc-social .card.is-flipped .card-back { visibility: visible; opacity: 1; }
       .tpc-social .card.tpc-flipping {
-        animation: tpc-flip-v6 680ms ease-in-out both;
-        -webkit-animation: tpc-flip-v6 680ms ease-in-out both;
+        animation: tpc-flip-v7 680ms ease-in-out both;
+        -webkit-animation: tpc-flip-v7 680ms ease-in-out both;
       }
-      @keyframes tpc-flip-v6 {
+      @keyframes tpc-flip-v7 {
         0% { transform: scaleX(1); }
         49%, 51% { transform: scaleX(.035); }
         100% { transform: scaleX(1); }
@@ -124,6 +134,60 @@
     }
   }
 
+  // Apply the same exact source font to Kakao as well, including a retry face.
+  // Use an explicit font load, not fonts.ready (which can resolve before the
+  // verse is revealed), and NEVER export a PNG using a fallback font.
+  const fontStyle = document.createElement('style');
+  fontStyle.textContent = `#verseText { font-family: ${VERSE_FONT} !important; }`;
+  document.head.appendChild(fontStyle);
+
+  function withTimeout(promise, ms, message) {
+    let timer;
+    return Promise.race([
+      promise,
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(message)), ms); })
+    ]).finally(() => clearTimeout(timer));
+  }
+
+  function ensureVerseFont() {
+    if (fontReady) return Promise.resolve();
+    if (fontPromise) return fontPromise;
+    const attempt = ++fontAttempts;
+    fontPromise = (async () => {
+      if (!document.fonts || typeof document.fonts.load !== 'function') {
+        throw new Error('웹폰트 확인 기능을 사용할 수 없습니다.');
+      }
+      if (attempt === 1) {
+        const faces = await withTimeout(
+          document.fonts.load(`700 22px "${FONT_NAME}"`, '하나님의 말씀 은혜와 평강 (시편 23:1)'),
+          15000, '폰트 로딩 시간이 초과되었습니다.'
+        );
+        if (!faces.length || !faces.every(face => face.status === 'loaded')) {
+          throw new Error('지정된 한글 폰트가 로딩되지 않았습니다.');
+        }
+      } else {
+        // A failed CSS FontFace cannot always be reloaded. Retry the same
+        // actual font as a new face under an alias, not a substitute typeface.
+        if (typeof FontFace !== 'function') throw new Error('폰트를 다시 로딩할 수 없습니다.');
+        const face = new FontFace(FONT_RETRY_NAME,
+          `url("${FONT_URL}?tpc-retry=${attempt}") format("truetype")`,
+          {weight:'400', style:'normal'});
+        await withTimeout(face.load(), 15000, '폰트 로딩 시간이 초과되었습니다.');
+        if (face.status !== 'loaded') throw new Error('지정된 한글 폰트가 로딩되지 않았습니다.');
+        document.fonts.add(face);
+      }
+      fontReady = true;
+      if (typeof renderCurrentVerse === 'function') renderCurrentVerse();
+    })().catch(error => {
+      fontPromise = null;
+      throw error;
+    });
+    return fontPromise;
+  }
+
+  // Start font loading as soon as the deferred script executes.
+  ensureVerseFont().catch(error => console.warn('PNG font preload:', error));
+
   function status(message) {
     const button = document.getElementById('downloadBtn');
     if (!button) return;
@@ -158,18 +222,21 @@
   async function renderPngBlob() {
     const image = document.querySelector('#cardBack .postcard-background');
     if (!image) throw new Error('카드 뒷면 이미지를 찾지 못했습니다.');
-    if (!image.complete || !image.naturalWidth) {
-      await new Promise((resolve, reject) => {
+    const imageReady = image.complete
+      ? (image.naturalWidth ? Promise.resolve() : Promise.reject(new Error('카드 뒷면 이미지 로딩 실패')))
+      : new Promise((resolve, reject) => {
         image.addEventListener('load', resolve, {once:true});
-        image.addEventListener('error', reject, {once:true});
+        image.addEventListener('error', () => reject(new Error('카드 뒷면 이미지 로딩 실패')), {once:true});
       });
-    }
-    if (isMeta && typeof renderCurrentVerse === 'function') renderCurrentVerse();
+    // Load the image in parallel with the font; do not measure or rasterize
+    // the verse until both resources are actually available.
+    await Promise.all([imageReady, ensureVerseFont()]);
+    if (typeof renderCurrentVerse === 'function') renderCurrentVerse();
     if (typeof makeCardBackCanvas !== 'function') {
       throw new Error('index.js가 먼저 로드되어야 합니다.');
     }
 
-    // No 750ms font wait on every download: pre-load in the background instead.
+    // Font has been loaded and the layout recalculated; never rasterize fallback text.
     let canvas = makeCardBackCanvas(image);
     let blob = await pngBlob(canvas);
     for (const width of [900, 750, 600]) {
@@ -188,7 +255,7 @@
   async function prepareDownload() {
     const key = signature();
     if (!key.split('|')[0]) throw new Error('말씀을 준비 중입니다.');
-    if (cached?.key === key && cached.url) return cached.url;
+    if (fontReady && cached?.key === key && cached.url) return cached.url;
     if (preparing?.key === key) return preparing.promise;
 
     const promise = (async () => {
@@ -212,6 +279,7 @@
         throw new Error('다운로드 주소가 올바르지 않습니다.');
       }
       cached = {key, url:url.href};
+      if (isLine && signature() === key) installLineDownloadLink(url.href);
       return url.href;
     })();
     preparing = {key, promise};
@@ -219,7 +287,30 @@
     finally { if (preparing?.key === key) preparing = null; }
   }
 
+  // LINE may suppress synthetic hidden-link clicks. When ready, replace the
+  // button with an ordinary visible HTTPS anchor with the same appearance.
+  // This is a genuine user-initiated top-level download navigation.
+  function installLineDownloadLink(url) {
+    const button = document.getElementById('downloadBtn');
+    if (!button) return;
+    if (button.tagName === 'A') {
+      button.href = url;
+      return;
+    }
+    const link = document.createElement('a');
+    link.id = button.id;
+    link.className = button.className;
+    link.textContent = button.textContent;
+    link.href = url;
+    link.rel = 'noopener';
+    button.replaceWith(link);
+  }
+
   function launchDownload(url) {
+    if (isLine) {
+      window.location.assign(url);
+      return;
+    }
     const link = document.createElement('a');
     link.href = url;
     link.rel = 'noopener';
@@ -231,24 +322,38 @@
 
   // Button is always a download action; no copied links or long modal.
   document.addEventListener('click', event => {
-    if (!event.target?.closest?.('#downloadBtn')) return;
+    const button = event.target?.closest?.('#downloadBtn');
+    if (!button) return;
+    // Do not cancel LINE's native anchor click once the file is ready.
+    if (isLine && button.tagName === 'A' && fontReady &&
+        cached?.key === signature() && button.href === cached.url) {
+      status('');
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
     event.stopImmediatePropagation();
 
-    if (cached?.key === signature() && cached.url) {
+    if (fontReady && cached?.key === signature() && cached.url) {
       status('');
       launchDownload(cached.url);
       return;
     }
+    if (downloadPending) return;
+    downloadPending = true;
     status('이미지 준비 중...');
-    prepareDownload().then(url => {
+    (async () => {
+      let url = await prepareDownload();
+      // A rotation/resize while uploading must not serve an old layout.
+      if (cached?.key !== signature()) url = await prepareDownload();
+      return url;
+    })().then(url => {
       status('');
       launchDownload(url);
     }).catch(error => {
       console.error('2027TPC mobile PNG download:', error);
-      status('다운로드를 준비하지 못했습니다. 다시 눌러 주세요.');
-    });
+      status(fontReady ? '다운로드를 준비하지 못했습니다. 다시 눌러 주세요.' : '폰트를 불러오지 못했습니다. 다시 눌러 주세요.');
+    }).finally(() => { downloadPending = false; });
   }, true);
 
   // Start the upload as soon as the image + verse are ready, BEFORE any card flip.
@@ -258,11 +363,11 @@
     prepareDownload().catch(error => console.warn('PNG background preparation:', error));
   }
 
-  document.addEventListener('DOMContentLoaded', () => {
+  window.addEventListener('DOMContentLoaded', () => {
+    // index.js registers its window listener first and sets currentVerse.
     const card = document.getElementById('postcard');
-    const image = document.querySelector('#cardBack .postcard-background');
 
-    if (isMeta && card) {
+    if (isSocial && card) {
       card.classList.remove('is-flipped');
       // Capture this card click BEFORE index.js and stage a 2D flip to avoid
       // the WebView 3D text rendering issue. Keyboard click also works.
@@ -285,31 +390,11 @@
       }, true);
     }
 
-    const startWarmUp = () => {
-      const start = () => {
-        if (isMeta && typeof renderCurrentVerse === 'function') renderCurrentVerse();
-        requestAnimationFrame(() => requestAnimationFrame(warmUp));
-      };
-      // Kakao starts right away. Meta first allows the original font a brief
-      // chance to load so the pre-rendered PNG uses the intended typeface.
-      if (isMeta && document.fonts?.ready) {
-        Promise.race([
-          document.fonts.ready.catch(() => {}),
-          new Promise(resolve => setTimeout(resolve, 550))
-        ]).then(start, start);
-      } else {
-        start();
-      }
-    };
-    if (image?.complete && image.naturalWidth) startWarmUp();
-    else image?.addEventListener('load', startWarmUp, {once:true});
+    // Start background upload immediately, even before the front is flipped.
+    // The preparation promise also gates early taps on the download button.
+    warmUp();
 
-    if (isMeta && document.fonts?.ready) {
-      document.fonts.ready.then(() => {
-        if (typeof renderCurrentVerse === 'function') renderCurrentVerse();
-      }).catch(() => {});
-    }
-    if (isMeta) {
+    if (isSocial) {
       window.addEventListener('resize', () => {
         cached = null;
         if (typeof renderCurrentVerse === 'function') renderCurrentVerse();
@@ -318,5 +403,5 @@
     }
   });
 
-  window.__TPC_SAVE_FIX = 'mobile-v6-fast-prep-flip-font';
+  window.__TPC_SAVE_FIX = 'mobile-v7-font-gated-line-download';
 })();
