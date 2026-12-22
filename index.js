@@ -949,7 +949,7 @@ function showSavePreview(url, filename) {
 async function downloadCardBack() {
   const button = document.getElementById('downloadBtn');
   if (button?.disabled) return;
-  const filename = '2027_말씀카드_뒷면.png';
+  const filename = '2027_말씀카드.png';
   try {
     if (button) { button.disabled = true; button.textContent = '이미지 준비 중...'; }
     const image = await getSafeExportBackground();
