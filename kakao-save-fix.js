@@ -11,6 +11,7 @@
   const FILENAME = '2027_말씀카드_뒷면.png';
   const ua = navigator.userAgent || '';
   const isKakao = /KAKAOTALK/i.test(ua);
+  const isThreads = /Threads|Instagram/i.test(ua);
   const isIOS = /iPhone|iPad|iPod/i.test(ua) ||
     (navigator.platform === 'MacIntel' &&
      navigator.maxTouchPoints > 1);
@@ -145,6 +146,38 @@
     return rendering;
   }
 
+  
+function saveForThreads() {
+  const file = new File(
+    [prepared.blob],
+    FILENAME,
+    { type: 'image/png' }
+  );
+
+  if (
+    typeof navigator.share === 'function' &&
+    typeof navigator.canShare === 'function' &&
+    navigator.canShare({ files: [file] })
+  ) {
+    try {
+      navigator.share({
+        files: [file],
+        title: '2027 말씀카드'
+      }).catch(error => {
+        if (error.name !== 'AbortError') {
+          showSimplePreview();
+        }
+      });
+      return;
+    } catch (error) {
+      console.warn(error);
+    }
+  }
+
+  showSimplePreview();
+}
+
+
   function clickDownload() {
     const a = document.createElement('a');
     a.download = FILENAME;
@@ -204,8 +237,16 @@
     }
 
     try {
-      clickDownload();
-    } catch (error) {
+  if (isThreads) {
+    saveForThreads();
+  } else {
+    clickDownload();
+  }
+} catch (error) {
+  console.warn('이미지 저장 오류:', error);
+  showSimplePreview();
+}
+ catch (error) {
       console.warn('Direct download failed:', error);
       showSimplePreview();
     }
