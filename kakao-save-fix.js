@@ -1,286 +1,200 @@
-
-/*
- * 2027TPC 카카오톡 원클릭 PNG 저장
- * 기존 index.js는 수정하지 않습니다.
- * 반드시 index.js 다음에 불러오세요.
+/* 2027TPC unified mobile download patch, 2026-12-22.
+ * Load directly AFTER index.js. Keep the 575-verse data unchanged.
+ * This patch never invokes navigator.share(), never opens a save modal,
+ * and never disables the download button while waiting for fonts/fetch.
+ * For Kakao Android reliable downloads, set TPC_HTTP_DOWNLOAD_URL to your
+ * OWN deployed Content-Disposition endpoint. GitHub Pages cannot host it.
  */
-
 (() => {
   'use strict';
 
-  const FILENAME = '2027_말씀카드_뒷면.png';
   const ua = navigator.userAgent || '';
   const isKakao = /KAKAOTALK/i.test(ua);
   const isThreads = /Threads|Instagram/i.test(ua);
+  const isNaver = /NAVER/i.test(ua);
   const isIOS = /iPhone|iPad|iPod/i.test(ua) ||
-    (navigator.platform === 'MacIntel' &&
-     navigator.maxTouchPoints > 1);
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isAndroid = /Android/i.test(ua);
+  const isAffected = isKakao || isThreads || isNaver;
+  const FILENAME = '2027_말씀카드_뒷면.png';
+  const HTTP_ENDPOINT = String(window.TPC_HTTP_DOWNLOAD_URL || '').trim();
 
-  let prepared = null;
-  let downloadObjectUrl = null;
-  let rendering = null;
-
-  // 저장이 제한된 기기에서만 보여줄 간단한 미리보기
-  const style = document.createElement('style');
-
-  style.textContent = `
-    #tpc-save-simple {
-      position: fixed;
-      inset: 0;
-      z-index: 2147483640;
-      background: rgba(0,0,0,.8);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 18px;
-      overflow: auto;
-    }
-
-    #tpc-save-simple .tpc-box {
-      width: min(100%,350px);
-      background: #fff;
-      border-radius: 14px;
-      padding: 18px;
-      text-align: center;
-      color: #233042;
-    }
-
-    #tpc-save-simple p {
-      font: 500 14px/1.5 system-ui,sans-serif;
-      margin: 0 0 12px;
-    }
-
-    #tpc-save-simple img {
-      display: block;
-      width: auto;
-      max-width: 100%;
-      max-height: 62vh;
-      object-fit: contain;
-      margin: 0 auto 12px;
-      -webkit-user-select: auto;
-      user-select: auto;
-      -webkit-touch-callout: default;
-      pointer-events: auto;
-    }
-
-    #tpc-save-simple button {
-      border: 0;
-      border-radius: 8px;
-      padding: 10px 24px;
-      background: #233042;
-      color: #fff;
-      font: 14px system-ui,sans-serif;
-      cursor: pointer;
-    }
-  `;
-
-  document.head.appendChild(style);
-
-  function showSimplePreview() {
-    document.getElementById('tpc-save-simple')?.remove();
-
-    const panel = document.createElement('div');
-    panel.id = 'tpc-save-simple';
-
-    const box = document.createElement('div');
-    box.className = 'tpc-box';
-
-    const hint = document.createElement('p');
-    hint.textContent = '이미지를 길게 눌러 저장하세요.';
-
-    const img = document.createElement('img');
-    img.alt = '내가 뽑은 말씀 카드';
-    img.src = prepared.canvas.toDataURL('image/png');
-
-    const close = document.createElement('button');
-    close.type = 'button';
-    close.textContent = '닫기';
-    close.addEventListener('click', () => panel.remove());
-
-    panel.addEventListener('click', event => {
-      if (event.target === panel) panel.remove();
-    });
-
-    box.append(hint, img, close);
-    panel.appendChild(box);
-    document.body.appendChild(panel);
+  // Make the Threads scripture text larger WITHOUT breaking the original
+  // dynamic font-fit logic. CSS loads before index.js's DOMContentLoaded.
+  if (isThreads) {
+    document.documentElement.classList.add('tpc-threads');
+    const css = document.createElement('style');
+    css.textContent = `
+      .tpc-threads .card {
+        width: min(358px, calc(100vw - 24px));
+        height: auto;
+        aspect-ratio: 3 / 4;
+        position: relative;
+      }
+      .tpc-threads .card-inner { position: absolute; inset: 0; }
+      .tpc-threads .back-overlay { padding: 30px 30px; }
+      .tpc-threads .p-message {
+        font-family: -apple-system, BlinkMacSystemFont,
+          'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+        font-size: 21px;
+        line-height: 1.55;
+        margin-bottom: 10px;
+      }
+    `;
+    document.head.appendChild(css);
   }
 
-  async function preparePng() {
-    if (prepared) return prepared;
-    if (rendering) return rendering;
+  // Chrome/desktop already worked. Do not override them.
+  if (!isAffected) return;
 
-    rendering = (async () => {
-      if (
-        typeof getSafeExportBackground !== 'function' ||
-        typeof makeCardBackCanvas !== 'function' ||
-        typeof canvasToPngBlob !== 'function'
-      ) {
-        throw new Error(
-          'index.js 다음에 kakao-save-fix.js를 불러와야 합니다.'
-        );
-      }
+  let cached = null;
+  let objectURL = null;
+  let statusNode = null;
 
-      const background = await getSafeExportBackground();
-
-      if (document.fonts?.ready) {
-        await Promise.race([
-          document.fonts.ready.catch(() => {}),
-          new Promise(resolve => setTimeout(resolve, 1200))
-        ]);
-      }
-
-      const canvas = makeCardBackCanvas(background);
-      const blob = await canvasToPngBlob(canvas);
-
-      if (!blob || !blob.size) {
-        throw new Error('PNG 이미지 생성 실패');
-      }
-
-      prepared = { canvas, blob };
-      return prepared;
-    })().finally(() => {
-      rendering = null;
-    });
-
-    return rendering;
-  }
-
-  
-function saveForThreads() {
-  const file = new File(
-    [prepared.blob],
-    FILENAME,
-    { type: 'image/png' }
-  );
-
-  if (
-    typeof navigator.share === 'function' &&
-    typeof navigator.canShare === 'function' &&
-    navigator.canShare({ files: [file] })
-  ) {
-    try {
-      navigator.share({
-        files: [file],
-        title: '2027 말씀카드'
-      }).catch(error => {
-        if (error.name !== 'AbortError') {
-          showSimplePreview();
-        }
-      });
-      return;
-    } catch (error) {
-      console.warn(error);
+  function showShortStatus(message) {
+    const button = document.getElementById('downloadBtn');
+    if (!button) return;
+    if (!statusNode) {
+      statusNode = document.createElement('p');
+      statusNode.id = 'tpc-download-status';
+      statusNode.setAttribute('role', 'status');
+      statusNode.style.cssText =
+        'margin:6px 0 0;color:#fff;text-align:center;' +
+        'font:12px/1.5 system-ui,sans-serif;max-width:290px';
+      const parent = button.parentNode;
+      parent.insertBefore(statusNode, button.nextSibling);
     }
+    statusNode.textContent = message;
   }
 
-  showSimplePreview();
-}
+  function fromDataURL(url) {
+    const bin = atob(url.split(',')[1]);
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return new Blob([arr], {type: 'image/png'});
+  }
 
+  function backImageReady() {
+    const img = document.querySelector('#cardBack .postcard-background');
+    return img && img.complete && img.naturalWidth > 0 ? img : null;
+  }
 
-  function clickDownload() {
+  // The on-screen card's img is already same-origin. Do not fetch it again
+  // and do not await remote fonts. The original renderer handles text fitting.
+  function prepareSynchronously() {
+    const img = backImageReady();
+    if (!img) return null;
+    if (typeof makeCardBackCanvas !== 'function') return null;
+    const verse = typeof currentVerse !== 'undefined' ? currentVerse : '';
+    const back = document.getElementById('cardBack');
+    const signature = verse + '|' + back?.clientWidth + 'x' + back?.clientHeight;
+    if (cached && cached.signature === signature) return cached;
+
+    const canvas = makeCardBackCanvas(img);
+    const dataURL = canvas.toDataURL('image/png');
+    if (!dataURL.startsWith('data:image/png;base64,')) {
+      throw new Error('PNG 인코딩에 실패했습니다.');
+    }
+    cached = {signature, dataURL, blob: null};
+    return cached;
+  }
+
+  function getBlob(prepared) {
+    if (!prepared.blob) prepared.blob = fromDataURL(prepared.dataURL);
+    return prepared.blob;
+  }
+
+  function openDownload(url) {
     const a = document.createElement('a');
     a.download = FILENAME;
+    a.href = url;
     a.style.display = 'none';
-
-    if (isKakao && isIOS) {
-      // 아이폰 카카오톡: PNG Data URL
-      a.href = prepared.canvas.toDataURL('image/png');
-    } else {
-      // 안드로이드 카카오톡 및 일반 브라우저
-      if (downloadObjectUrl) {
-        URL.revokeObjectURL(downloadObjectUrl);
-      }
-
-      downloadObjectUrl = URL.createObjectURL(prepared.blob);
-      a.href = downloadObjectUrl;
-    }
-
     document.body.appendChild(a);
     a.click();
     a.remove();
   }
 
-  // 기존 index.js의 다운로드 이벤트보다 먼저 실행
-  document.addEventListener('click', event => {
-    if (!event.target?.closest?.('#downloadBtn')) return;
+  // Reliable Android Kakao requires an actual HTTP response with
+  // Content-Disposition: attachment. The endpoint is optional and must
+  // belong to the site operator (see api/download.js in the package).
+  function submitHttpDownload(prepared) {
+    const form = document.createElement('form');
+    form.method = 'POST';
+    form.action = HTTP_ENDPOINT;
+    form.target = '_self';
+    form.style.display = 'none';
+    const data = document.createElement('input');
+    data.type = 'hidden';
+    data.name = 'png';
+    data.value = prepared.dataURL.split(',')[1];
+    form.appendChild(data);
+    document.body.appendChild(form);
+    form.submit();
+    setTimeout(() => form.remove(), 1000);
+  }
 
-    event.preventDefault();
-    event.stopPropagation();
-    event.stopImmediatePropagation();
-
-    if (!prepared) {
-      const btn = document.getElementById('downloadBtn');
-
-      if (btn) {
-        btn.disabled = true;
-        btn.textContent = '이미지 준비 중...';
-      }
-
-      void preparePng().then(() => {
-        if (btn) {
-          btn.disabled = false;
-          btn.textContent = '다운로드';
-        }
-      }).catch(error => {
-        console.error('PNG preparation:', error);
-
-        if (btn) {
-          btn.disabled = false;
-          btn.textContent = '다운로드';
-        }
-
-        alert('이미지를 준비하지 못했습니다.');
-      });
-
+  function directDownload(prepared) {
+    if (isKakao && isAndroid && /^https:\/\//i.test(HTTP_ENDPOINT)) {
+      submitHttpDownload(prepared);
       return;
     }
 
-    try {
-  if (isThreads) {
-    saveForThreads();
-  } else {
-    clickDownload();
+    // Kakao iOS officially supports data URL. Other iOS in-app browsers
+    // can ignore blob/download; data URL is the first reasonable attempt.
+    if (isIOS) {
+      openDownload(prepared.dataURL);
+      return;
+    }
+
+    // Android Naver/Threads: direct anchor download, not navigator.share().
+    // Android Kakao may reject temporary blob URLs; use HTTP endpoint above
+    // when reliable Kakao Android support is required.
+    if (objectURL) URL.revokeObjectURL(objectURL);
+    objectURL = URL.createObjectURL(getBlob(prepared));
+    openDownload(objectURL);
   }
-} catch (error) {
-  console.warn('이미지 저장 오류:', error);
-  showSimplePreview();
-}
- catch (error) {
-      console.warn('Direct download failed:', error);
-      showSimplePreview();
+
+  // Capture before index.js's own download listener to prevent its popup
+  // and its navigator.share() path. A single button tap triggers download.
+  document.addEventListener('click', event => {
+    if (!event.target?.closest?.('#downloadBtn')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.stopImmediatePropagation();
+    try {
+      const ready = prepareSynchronously();
+      if (ready) {
+        if (statusNode) statusNode.textContent = '';
+        directDownload(ready);
+      } else {
+        // Image not loaded yet; do not trap users in a spinner or a modal.
+        showShortStatus('카드 이미지 로딩 중입니다. 잠시 후 다시 눌러 주세요.');
+      }
+    } catch (error) {
+      console.error('2027TPC save:', error);
+      showShortStatus('이미지를 저장할 수 없습니다.');
     }
   }, true);
 
-  // 페이지 진입 시 미리 PNG 생성
-  window.addEventListener('DOMContentLoaded', () => {
-    const btn = document.getElementById('downloadBtn');
+  // Prepare silently, and only after the already displayed card image loads.
+  // This avoids long external font loading and duplicate fetch requests.
+  const warmUp = () => {
+    if (!backImageReady()) return;
+    const run = () => {
+      try { prepareSynchronously(); }
+      catch (err) { console.warn('card prepare:', err); }
+    };
+    if (window.requestIdleCallback) requestIdleCallback(run, {timeout: 400});
+    else setTimeout(run, 0);
+  };
 
-    if (btn) {
-      btn.disabled = true;
-      btn.textContent = '이미지 준비 중...';
-    }
-
-    void preparePng().then(() => {
-      if (btn) {
-        btn.disabled = false;
-        btn.textContent = '다운로드';
-      }
-    }).catch(error => {
-      console.warn('PNG preloading:', error);
-
-      if (btn) {
-        btn.disabled = false;
-        btn.textContent = '다운로드';
-      }
-    });
+  document.addEventListener('DOMContentLoaded', () => {
+    const img = document.querySelector('#cardBack .postcard-background');
+    if (img?.complete) warmUp();
+    else img?.addEventListener('load', warmUp, {once: true});
   });
-
   window.addEventListener('pagehide', () => {
-    if (downloadObjectUrl) {
-      URL.revokeObjectURL(downloadObjectUrl);
-    }
+    if (objectURL) URL.revokeObjectURL(objectURL);
   });
-
-  window.__TPC_SAVE_FIX = 'one-tap-kakao-platform-specific';
+  window.__TPC_SAVE_FIX = 'mobile-unified-v3';
 })();
