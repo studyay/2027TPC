@@ -1,0 +1,8 @@
+{
+  "name": "2027tpc-download",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "dependencies": { "@vercel/blob": "^3.0.0" }
+}
