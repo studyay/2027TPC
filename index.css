@@ -1,0 +1,112 @@
+@font-face {
+  font-family: 'Ownglyph_ryurue-Rg';
+  src: url('https://fastly.jsdelivr.net/gh/projectnoonnu/2405-2@1.0/Ownglyph_ryurue-Rg.woff2') format('woff2');
+  font-weight: normal;
+  font-style: normal;
+}
+@font-face {
+  font-family: 'NexonLv1Gothic';
+  src: url('https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_20-04@2.1/NEXON Lv1 Gothic OTF.woff') format('woff');
+  font-weight: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'SandoolGukdaeTteokbokki';
+  src: url('https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_2001@1.1/SDKukdetopokki-aLt00.woff') format('woff');
+  font-weight: 300;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'GounBatang';
+  src: url('https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_2108@1.1/GowunBatang-Bold.woff') format('woff');
+  font-weight: 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'ZEN-SERIF-TTF-Regular';
+  src: url('https://cdn.noonnu.cc/fonts/ZEN-SERIF-TTF-Regular.ttf') format('truetype');
+  font-weight: normal;
+  font-style: normal;
+  font-display: swap;
+}
+
+* { font-family: 'ZEN-SERIF-TTF-Regular'; box-sizing: border-box; }
+body {
+  background-image: url('background.avif');
+  background-size: cover;
+  background-position: center;
+  background-color: rgba(0, 0, 0, 0.1);
+  background-blend-mode: darken;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  min-height: 100vh;
+  margin: 0;
+  padding: 20px 12px;
+}
+.title { color: white; font-size: 24px; margin-bottom: 20px; text-align: center; }
+.card { width: 300px; height: 400px; perspective: 1200px; cursor: pointer; user-select: none; }
+.card-inner { width: 100%; height: 100%; position: relative; transform-style: preserve-3d; transition: transform 900ms cubic-bezier(.2,.8,.2,1); }
+.card.is-flipped .card-inner { transform: rotateY(180deg); }
+.card-face { position: absolute; inset: 0; backface-visibility: hidden; border-radius: 10px; overflow: hidden; }
+.postcard-background { width: 100%; height: 100%; object-fit: cover; display: block; }
+.card-back { transform: rotateY(180deg); }
+.back-overlay { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; padding: 46px 44px; text-align: center; }
+.p-message { color: #233042; font-size: 17px; font-weight: bold; line-height: 2; margin: 0 0 14px 0; text-shadow: 0 0 0 rgba(0,0,0,0); }
+.p-name { color: #233042; font-size: 15px; font-weight: bold; margin: 0; }
+#verseText { white-space: pre-line; text-align: center; word-break: keep-all; }
+.verse-area { display: flex; align-items: center; justify-content: center; }
+
+/* 두 버튼을 세로로 배치하고 동일한 스타일 적용 */
+#btn-containor {
+  width: min(300px, calc(100vw - 24px));
+  margin-top: 18px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+}
+.action-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 180px;
+  min-height: 44px;
+  padding: 12px 10px;
+  border-radius: 10px;
+  border: none;
+  color: black;
+  background-color: #EDD982;
+  text-align: center;
+  text-decoration: none;
+  font-size: 14px;
+  cursor: pointer;
+}
+.action-button:hover { background-color: #fff; color: black; }
+.action-button:focus-visible { outline: 3px solid white; outline-offset: 2px; }
+.action-button:disabled { opacity: 0.6; cursor: wait; }
+
+.is-instagram .card-inner { transform: none !important; }
+.is-instagram .card-front { display: none; }
+.is-instagram .card-back { transform: none !important; backface-visibility: visible !important; }
+
+
+/* 모바일 다운로드 실패 시 보여주는 PNG 미리보기 */
+.save-preview {
+  position: fixed; inset: 0; z-index: 99999;
+  background: rgba(0, 0, 0, .72);
+  display: flex; align-items: center; justify-content: center;
+  padding: 18px; overflow-y: auto;
+}
+.save-preview-panel {
+  width: min(100%, 380px); padding: 18px;
+  background: #fff; border-radius: 14px;
+  text-align: center; color: #233042;
+}
+.save-preview-title { font-size: 17px; font-weight: 700; margin: 0 0 8px; }
+.save-preview-help { font-size: 13px; line-height: 1.5; margin: 0 0 12px; }
+.save-preview-image { display: block; width: min(100%, 255px); max-height: 54vh; object-fit: contain; margin: 0 auto 16px; border-radius: 8px; }
+.save-preview-buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.save-preview-buttons .action-button { width: 126px; min-height: 40px; }

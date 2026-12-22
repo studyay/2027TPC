@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="말씀 카드" />
+  <meta property="og:description" content="2027 내게 주신 하나님의 말씀" />
+  <meta property="og:url" content="https://studyay.github.io/2027TPC/" />
+  <meta property="og:image" content="./2027card.jpeg" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="말씀 카드" />
+  <meta name="twitter:description" content="2027 내게 주신 하나님의 말씀" />
+  <meta name="twitter:image" content="./2027.png" />
+  <title>2027년 말씀뽑기</title>
+  <link rel="stylesheet" href="index.css" />
+  <script defer src="index.js"></script>
+</head>
+<body>
+  <div class="title">2027 내게 주신 하나님의 말씀</div>
+
+  <div id="postcard" class="card" role="button" tabindex="0" aria-label="카드 뒤집기">
+    <div class="card-inner" id="cardInner">
+      <div class="card-face card-front">
+        <img src="./2027.png" class="postcard-background" alt="카드 앞면" />
+      </div>
+      <div class="card-face card-back" id="cardBack">
+        <img src="./cardback.png" class="postcard-background" alt="카드 뒷면" />
+        <div class="back-overlay">
+          <p class="p-message" id="verseText"></p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="btn-containor">
+    <button id="downloadBtn" class="action-button" type="button">다운로드</button>
+    <a id="invitationBtn" class="action-button" href="https://naver.me/IFEvkQ6z" target="_blank" rel="noopener noreferrer">브리스가의 초대</a>
+  </div>
+</body>
+</html>
