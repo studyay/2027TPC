@@ -744,39 +744,23 @@ function renderCurrentVerse() {
   const overlay = verseEl?.closest(".back-overlay");
   if (!verseEl || !overlay || !currentVerse) return;
 
-  const ctx = document.createElement("canvas").getContext("2d");
-  if (!ctx) {
-    verseEl.textContent = currentVerse;
-    return;
+  let canvas = document.getElementById('verseArtwork');
+  if (!canvas) {
+    canvas = document.createElement('canvas');
+    canvas.id = 'verseArtwork';
+    canvas.setAttribute('aria-hidden', 'true');
+    overlay.appendChild(canvas);
   }
-
+  canvas.width = 900;
+  canvas.height = 1200;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) { verseEl.textContent = currentVerse; return; }
+  ctx.scale(3, 3);
   const style = getComputedStyle(verseEl);
-  const overlayStyle = getComputedStyle(overlay);
-  const px = (v) => parseFloat(v) || 0;
-  const innerWidth = overlay.clientWidth - px(overlayStyle.paddingLeft) - px(overlayStyle.paddingRight);
-  const innerHeight = overlay.clientHeight - px(overlayStyle.paddingTop) - px(overlayStyle.paddingBottom);
-  const maxWidth = Math.max(30, innerWidth * 0.88);
-  const maxHeight = Math.max(30, (innerHeight - px(style.marginBottom)) * 0.88);
+  drawFixedVerse(ctx, currentVerse, style.fontFamily, style.color);
+  verseEl.textContent = currentVerse;
+  overlay.classList.add('verse-artwork-ready');
 
-  // Match the ordinary card size regardless of in-app text scaling.
-  const startingSize = Math.min(17, Math.floor(overlay.clientWidth * 17 / 300));
-  const minimumSize = 1;
-  const fontFamily = style.fontFamily || 'serif';
-  const lineHeightRatio = 1.65;
-  let size = startingSize;
-  let lines = [];
-
-  for (; size >= minimumSize; size--) {
-    ctx.font = `bold ${size}px ${fontFamily}`;
-    lines = wrapTextKoreanBalanced(ctx, currentVerse, maxWidth);
-    if (lines.length * size * lineHeightRatio <= maxHeight &&
-        lines.every(line => ctx.measureText(line).width <= maxWidth)) break;
-  }
-  size = Math.max(size, minimumSize);
-  currentVerseLines = lines;
-  verseEl.style.fontSize = `${size}px`;
-  verseEl.style.lineHeight = String(lineHeightRatio);
-  verseEl.textContent = lines.join("\n");
 }
 
 function setNewVerse() {
@@ -842,6 +826,26 @@ async function getSafeExportBackground() {
   return exportBackgroundPromise;
 }
 
+// One fixed artwork coordinate system for display and PNG, independent of WebView text zoom.
+function drawFixedVerse(ctx, source, family, color) {
+  const maxWidth = 186, maxHeight = 258, ratio = 1.65;
+  let size = 17, lines = [];
+  for (; size >= 1; size--) {
+    ctx.font = `700 ${size}px ${family || 'serif'}`;
+    lines = wrapTextKoreanBalanced(ctx, source, maxWidth);
+    if (lines.length * size * ratio <= maxHeight &&
+        lines.every(line => ctx.measureText(line).width <= maxWidth)) break;
+  }
+  if (size < 1) throw new Error('Card text cannot fit');
+  currentVerseLines = lines;
+  const step = size * ratio;
+  ctx.fillStyle = color || '#233042';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const first = 193 - (lines.length - 1) * step / 2;
+  lines.forEach((line, i) => ctx.fillText(line, 150, first + i * step, maxWidth));
+}
+
 function makeCardBackCanvas(image) {
   const back = document.getElementById('cardBack');
   const verse = document.getElementById('verseText');
@@ -850,10 +854,8 @@ function makeCardBackCanvas(image) {
 
   // 사용자가 뽑은 말씀을 변경하지 않으며, 화면과 같은 줄바꿈으로 출력합니다.
   renderCurrentVerse();
-  const width = back.clientWidth;
-  const height = back.clientHeight;
-  if (!width || !height) throw new Error('카드 크기를 계산하지 못했습니다.');
-
+  const width = 300;
+  const height = 400;
   const scale = 3;
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(width * scale);
@@ -874,39 +876,8 @@ function makeCardBackCanvas(image) {
   const drawHeight = image.naturalHeight * factor;
   ctx.drawImage(image, (width - drawWidth) / 2, (height - drawHeight) / 2, drawWidth, drawHeight);
 
-  const ov = getComputedStyle(overlay);
   const st = getComputedStyle(verse);
-  const px = value => parseFloat(value) || 0;
-  const padLeft = px(ov.paddingLeft);
-  const padRight = px(ov.paddingRight);
-  const padTop = px(ov.paddingTop);
-  const padBottom = px(ov.paddingBottom);
-  const innerWidth = width - padLeft - padRight;
-  const innerHeight = height - padTop - padBottom;
-  // Use the authored size, not WebView accessibility-inflated computed pixels.
-  const cap = Math.min(17, Math.floor(width * 17 / 300));
-  let fontSize = Math.min(cap, parseFloat(verse.style.fontSize) || cap);
-  const ratio = 1.65;
-  const marginBottom = px(st.marginBottom);
-  const safeWidth = innerWidth * 0.88;
-  const safeHeight = (innerHeight - marginBottom) * 0.88;
-  let lines, lineHeight;
-  const source = currentVerse || verse.textContent || '';
-  for (; fontSize >= 1; fontSize--) {
-    ctx.font = `700 ${fontSize}px ${st.fontFamily}`;
-    lines = wrapTextKoreanBalanced(ctx, source, safeWidth);
-    lineHeight = fontSize * ratio;
-    if (lines.length * lineHeight <= safeHeight &&
-        lines.every(line => ctx.measureText(line).width <= safeWidth)) break;
-  }
-  if (fontSize < 1) throw new Error('Card text cannot fit');
-  const textHeight = lines.length * lineHeight;
-  const firstLineY = padTop + (innerHeight - textHeight - marginBottom) / 2 + lineHeight / 2;
-  ctx.fillStyle = st.color;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  const centerX = padLeft + innerWidth / 2;
-  lines.forEach((line, index) => ctx.fillText(line, centerX, firstLineY + index * lineHeight, safeWidth));
+  drawFixedVerse(ctx, currentVerse || verse.textContent || '', st.fontFamily, st.color);
   return canvas;
 }
 

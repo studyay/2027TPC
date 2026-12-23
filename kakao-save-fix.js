@@ -93,11 +93,11 @@
         from { transform: rotateY(var(--tpc-enter)); }
         to { transform: rotateY(0deg); }
       }
-      .tpc-social .back-overlay { padding: 26px 22px !important; }
+      .tpc-social .back-overlay { padding: 46px 44px !important; }
       .tpc-social #verseText {
         font-family: ${VERSE_FONT} !important;
         font-weight: 700 !important;
-        font-size: 22px;
+        font-size: 17px;
         line-height: 1.48;
         margin: 0 !important;
         white-space: pre-line;
@@ -115,43 +115,7 @@
     `;
     document.head.appendChild(style);
 
-    // Match the ORIGINAL bookish font while fitting every verse inside the card.
-    // The same rendered text will be used by makeCardBackCanvas() on download.
-    if (typeof renderCurrentVerse === 'function' &&
-        typeof wrapTextKoreanSafe === 'function') {
-      const originalRender = renderCurrentVerse;
-      renderCurrentVerse = function () {
-        const el = document.getElementById('verseText');
-        const box = el?.closest('.back-overlay');
-        if (!el || !box || typeof currentVerse === 'undefined' || !currentVerse) {
-          return originalRender();
-        }
-        const ctx = document.createElement('canvas').getContext('2d');
-        if (!ctx) return originalRender();
-        const cs = getComputedStyle(box);
-        const num = value => parseFloat(value) || 0;
-        const maxWidth = box.clientWidth - num(cs.paddingLeft) - num(cs.paddingRight) - 4;
-        const maxHeight = box.clientHeight - num(cs.paddingTop) - num(cs.paddingBottom) - 4;
-        if (maxWidth < 70 || maxHeight < 100) return originalRender();
 
-        let size = 22;
-        let lines = [];
-        for (; size >= 9; size--) {
-          ctx.font = `700 ${size}px ${VERSE_FONT}`;
-          lines = wrapTextKoreanSafe(ctx, currentVerse, maxWidth);
-          if (lines.length * size * 1.48 <= maxHeight &&
-              lines.every(line => ctx.measureText(line).width <= maxWidth + 1)) break;
-        }
-        size = Math.max(9, size);
-        el.style.fontFamily = VERSE_FONT;
-        el.style.fontWeight = '700';
-        el.style.fontSize = `${size}px`;
-        el.style.lineHeight = '1.48';
-        el.style.margin = '0';
-        el.textContent = lines.join('\n');
-        if (typeof currentVerseLines !== 'undefined') currentVerseLines = lines;
-      };
-    }
   }
 
   // Apply the same exact source font to Kakao as well, including a retry face.
