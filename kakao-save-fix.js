@@ -1,8 +1,9 @@
 /*
- * 2027TPC mobile v8
+ * 2027TPC mobile v9
  * - KakaoTalk: preload and strictly await the original webfont before PNG generation.
  * - LINE / Threads / Instagram / Facebook: same front-first flip and readable original font.
- * - LINE receives a signed binary-attachment URL; keep Kakao/Meta Blob GET unchanged.
+ * - LINE receives the selected card in a private native Official Account chat.
+ * - Keep Kakao/Meta Blob GET unchanged.
  * - LINE/Meta flip: perspective rotateY in two phases, flat at rest.
  * Load this script after index.js. Requires window.TPC_UPLOAD_URL.
  */
@@ -254,9 +255,10 @@
 
     // Font has been loaded and the layout recalculated; never rasterize fallback text.
     let canvas = makeCardBackCanvas(image);
+    const maxBytes = isLine ? 3_200_000 : MAX_BYTES;
     let blob = await pngBlob(canvas);
     for (const width of [900, 750, 600]) {
-      if (blob.size <= MAX_BYTES) break;
+      if (blob.size <= maxBytes) break;
       const resized = document.createElement('canvas');
       resized.width = width;
       resized.height = Math.round(width * 4 / 3);
@@ -264,8 +266,23 @@
       canvas = resized;
       blob = await pngBlob(canvas);
     }
-    if (blob.size > MAX_BYTES) throw new Error('PNG 파일 크기가 제한을 초과했습니다.');
-    return blob;
+    if (blob.size > maxBytes) throw new Error('PNG 파일 크기가 제한을 초과했습니다.');
+    if (!isLine) return blob;
+    // LINE image messages require a full image and a <=1 MB preview.
+    // Keep the full-resolution card; make a separate thumbnail.
+    let preview;
+    for (const width of [480, 400, 320, 240]) {
+      const resized = document.createElement('canvas');
+      resized.width = Math.min(width, canvas.width);
+      resized.height = Math.round(resized.width * canvas.height / canvas.width);
+      resized.getContext('2d').drawImage(canvas, 0, 0, resized.width, resized.height);
+      preview = await pngBlob(resized);
+      if (preview.size <= 800_000) break;
+    }
+    if (!preview || preview.size > 800_000) throw new Error('미리보기 이미지 크기 제한을 초과했습니다.');
+    const length = new ArrayBuffer(4);
+    new DataView(length).setUint32(0, blob.size);
+    return new Blob([length, blob, preview], {type:'application/octet-stream'});
   }
 
   async function prepareDownload() {
@@ -280,45 +297,43 @@
         throw new Error('Vercel 업로드 API 주소가 올바르지 않습니다.');
       }
       const blob = await renderPngBlob();
-      const response = await fetch(destination.href, {
+      // Separate LINE endpoint: existing /api/upload remains completely unchanged.
+      const uploadUrl = isLine ? new URL('/api/line-card', destination.href).href : destination.href;
+      const response = await fetch(uploadUrl, {
         method: 'POST', mode: 'cors',
-        headers: {'Content-Type':'image/png'},
+        headers: {'Content-Type':isLine ? 'application/octet-stream' : 'image/png'},
         body: blob,
         cache: 'no-store'
       });
       if (!response.ok) throw new Error('이미지 업로드 HTTP ' + response.status);
       const data = await response.json();
-      const url = new URL(data.downloadUrl);
-      if (url.protocol !== 'https:' ||
-          !url.hostname.endsWith('.public.blob.vercel-storage.com') ||
-          url.searchParams.get('download') !== '1') {
-        throw new Error('다운로드 주소가 올바르지 않습니다.');
-      }
-      // In LINE only, use a GET that returns PNG bytes as a binary attachment,
-      // not a raw image URL that LINE's gallery intercepts. Ask LINE to use
-      // the external browser where supported; otherwise the attachment is
-      // still served by the same HTTPS endpoint.
-      let downloadUrl = url.href;
+      let url;
       if (isLine) {
-        const lineUrl = new URL(data.lineDownloadUrl || '', destination.href);
-        if (lineUrl.origin !== destination.origin ||
-            lineUrl.pathname !== destination.pathname ||
-            !lineUrl.searchParams.get('lineFile')) {
-          throw new Error('LINE 다운로드 서버 업데이트가 필요합니다.');
+        // Only allow an Official Account chat deep link, never an external browser URL.
+        url = new URL(data.chatUrl);
+        if (url.origin !== 'https://line.me' ||
+            !/^\/R\/oaMessage\/%40[A-Za-z0-9._-]+\/$/i.test(url.pathname) ||
+            !url.search || url.searchParams.has('openExternalBrowser')) {
+          throw new Error('LINE 채팅 주소가 올바르지 않습니다.');
         }
-        lineUrl.searchParams.set('openExternalBrowser', '1');
-        downloadUrl = lineUrl.href;
+      } else {
+        url = new URL(data.downloadUrl);
+        if (url.protocol !== 'https:' ||
+            !url.hostname.endsWith('.public.blob.vercel-storage.com') ||
+            url.searchParams.get('download') !== '1') {
+          throw new Error('다운로드 주소가 올바르지 않습니다.');
+        }
       }
-      cached = {key, url:downloadUrl};
-      if (isLine && signature() === key) installLineDownloadLink(downloadUrl);
-      return downloadUrl;
+      cached = {key, url:url.href};
+      if (isLine && signature() === key) installLineDownloadLink(url.href);
+      return url.href;
     })();
     preparing = {key, promise};
     try { return await promise; }
     finally { if (preparing?.key === key) preparing = null; }
   }
 
-  // LINE: a direct native click to the signed attachment endpoint; no share sheet.
+  // LINE: a native click that opens the private Official Account chat with a prefilled request.
   function installLineDownloadLink(url) {
     const button = document.getElementById('downloadBtn');
     if (!button) return;
@@ -329,7 +344,7 @@
     const link = document.createElement('a');
     link.id = button.id;
     link.className = button.className;
-    link.textContent = button.textContent;
+    link.textContent = 'LINE으로 받기';
     link.href = url;
     link.rel = 'noopener';
     button.replaceWith(link);
@@ -377,11 +392,11 @@
       if (cached?.key !== signature()) url = await prepareDownload();
       return url;
     })().then(url => {
-      status('');
+      status(isLine ? '채팅방에서 전송 후 저장해 주세요.' : '');
       launchDownload(url);
     }).catch(error => {
       console.error('2027TPC mobile PNG download:', error);
-      status(fontReady ? '다운로드를 준비하지 못했습니다. 다시 눌러 주세요.' : '폰트를 불러오지 못했습니다. 다시 눌러 주세요.');
+      status(fontReady ? (isLine ? 'LINE 카드 전송 준비 실패. 다시 눌러 주세요.' : '다운로드를 준비하지 못했습니다. 다시 눌러 주세요.') : '폰트를 불러오지 못했습니다. 다시 눌러 주세요.');
     }).finally(() => { downloadPending = false; });
   }, true);
 
@@ -439,6 +454,11 @@
       }, true);
     }
 
+    if (isLine) {
+      const button = document.getElementById('downloadBtn');
+      if (button) button.textContent = 'LINE으로 받기';
+    }
+
     // Start background upload immediately, even before the front is flipped.
     // The preparation promise also gates early taps on the download button.
     warmUp();
@@ -452,5 +472,5 @@
     }
   });
 
-  window.__TPC_SAVE_FIX = 'mobile-v8-perspective-line-attachment';
+  window.__TPC_SAVE_FIX = 'mobile-v9-line-native-chat';
 })();
