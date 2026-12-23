@@ -885,19 +885,31 @@ function makeCardBackCanvas(image) {
   const padBottom = px(ov.paddingBottom);
   const innerWidth = width - padLeft - padRight;
   const innerHeight = height - padTop - padBottom;
-  const fontSize = px(st.fontSize) || 17;
-  const lineHeight = px(st.lineHeight) || fontSize * 1.65;
-  const lines = (verse.textContent || '').split('\n');
+  // Use the authored size, not WebView accessibility-inflated computed pixels.
+  const social = document.documentElement.classList.contains('tpc-social');
+  const cap = social ? 22 : 17;
+  let fontSize = Math.min(cap, parseFloat(verse.style.fontSize) || cap);
+  const ratio = social ? 1.48 : 1.65;
   const marginBottom = px(st.marginBottom);
+  const safeWidth = innerWidth * 0.96;
+  const safeHeight = (innerHeight - marginBottom) * 0.95;
+  let lines, lineHeight;
+  const source = currentVerse || verse.textContent || '';
+  for (; fontSize >= 1; fontSize--) {
+    ctx.font = `700 ${fontSize}px ${st.fontFamily}`;
+    lines = wrapTextKoreanSafe(ctx, source, safeWidth);
+    lineHeight = fontSize * ratio;
+    if (lines.length * lineHeight <= safeHeight &&
+        lines.every(line => ctx.measureText(line).width <= safeWidth)) break;
+  }
+  if (fontSize < 1) throw new Error('Card text cannot fit');
   const textHeight = lines.length * lineHeight;
   const firstLineY = padTop + (innerHeight - textHeight - marginBottom) / 2 + lineHeight / 2;
-
   ctx.fillStyle = st.color;
-  ctx.font = `${st.fontWeight} ${fontSize}px ${st.fontFamily}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   const centerX = padLeft + innerWidth / 2;
-  lines.forEach((line, index) => ctx.fillText(line, centerX, firstLineY + index * lineHeight));
+  lines.forEach((line, index) => ctx.fillText(line, centerX, firstLineY + index * lineHeight, safeWidth));
   return canvas;
 }
 

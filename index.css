@@ -110,3 +110,7 @@ body {
 .save-preview-image { display: block; width: min(100%, 255px); max-height: 54vh; object-fit: contain; margin: 0 auto 16px; border-radius: 8px; }
 .save-preview-buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
 .save-preview-buttons .action-button { width: 126px; min-height: 40px; }
+
+/* Prevent in-app text autosizing on the fixed artwork only. */
+.card, .card * { -webkit-text-size-adjust: none !important; text-size-adjust: none !important; }
+#verseText { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
