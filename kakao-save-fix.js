@@ -18,6 +18,7 @@
   const isLine = /\bLine(?:\/|\s|$)|\bLIFF\b/i.test(ua) ||
     /^https?:\/\/(?:[^/]+\.)?(?:line\.me|line-apps\.com)(?:[:/]|$)/i.test(referrer);
   const isNaver = !isKakao && !isMeta && !isLine && (/NAVER|NaverBlog|com\.nhn\.android\.blog/i.test(ua) || /^https?:\/\/(?:[^/]+\.)?(?:naver\.com|naver\.me)(?:[:/]|$)/i.test(referrer));
+  const isNaverBlog = isNaver && /NaverBlog|NAVER[ _/-]?BLOG|com\.nhn\.android\.blog/i.test(ua);
   const isSocial = isMeta || isLine || isNaver;
   if (!isKakao && !isSocial) return;
 
@@ -326,7 +327,15 @@
           throw new Error('다운로드 주소가 올바르지 않습니다.');
         }
       }
-      cached = {key, url:url.href};
+      let attachmentUrl = null;
+      if (isNaver && data.lineDownloadUrl) {
+        const attachment = new URL(data.lineDownloadUrl, destination.href);
+        if (attachment.origin === destination.origin && attachment.pathname === destination.pathname &&
+            /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/.test(attachment.searchParams.get('lineFile') || '')) {
+          attachmentUrl = attachment.href;
+        }
+      }
+      cached = {key, url:url.href, attachmentUrl};
       if (isLine && signature() === key) installLineDownloadLink(url.href);
       return url.href;
     })();
@@ -379,7 +388,24 @@
     prepareNaverImage().catch(() => {});
     warmUp();
   }
+  async function downloadNaverAttachment() {
+    try {
+      if (cached?.key !== signature() || !cached.attachmentUrl) {
+        status('이미지 준비 중...');
+        await prepareDownload();
+      }
+      if (cached?.key !== signature() || !cached.attachmentUrl) {
+        throw new Error('Attachment unavailable');
+      }
+      status('');
+      window.location.assign(cached.attachmentUrl);
+    } catch (error) {
+      console.warn('NAVER attachment:', error);
+      status('다운로드를 준비하지 못했습니다. 다시 눌러 주세요.');
+    }
+  }
   async function shareNaver() {
+    if (isNaverBlog) return downloadNaverAttachment();
     const key = signature();
     const image = naverImage?.key === key ? naverImage : null;
     const original = cached?.key === key ? new URL(cached.url) : null;
@@ -399,18 +425,7 @@
     } catch (e) {
       if (e.name === 'AbortError') return;
     }
-    if (original) { window.location.assign(original.href); return; }
-    status('이미지 준비 중...');
-    try {
-      await prepareNaverImage();
-      if (!navigator.share) {
-        const url = new URL(await prepareDownload());
-        url.searchParams.delete('download');
-        window.location.assign(url.href);
-      } else {
-        status('이미지가 준비되었습니다. 다운로드 버튼을 다시 눌러 주세요.');
-      }
-    } catch(e) { status('이미지 준비 실패. 다시 눌러 주세요.'); }
+    return downloadNaverAttachment();
   }
 
   // Button is always a download action; no copied links or long modal.
@@ -533,5 +548,5 @@
     }
   });
 
-  window.__TPC_SAVE_FIX = 'mobile-v11-naver-direct-share';
+  window.__TPC_SAVE_FIX = 'mobile-v12-naver-attachment';
 })();
