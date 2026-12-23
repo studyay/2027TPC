@@ -99,7 +99,7 @@ async function serveLineFile(req, res, ticket) {
     }
     // A binary MIME type discourages the in-app image gallery; .png remains
     // the true filename, and the untouched body is a valid PNG.
-    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader('Content-Type', 'image/png');
     res.setHeader('Content-Disposition', 'attachment; filename="2027_verse_card.png"');
     res.setHeader('Content-Length', String(bytes.length));
     res.setHeader('Cache-Control', 'private, no-store');
