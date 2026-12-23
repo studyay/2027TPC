@@ -755,15 +755,12 @@ function renderCurrentVerse() {
   const px = (v) => parseFloat(v) || 0;
   const innerWidth = overlay.clientWidth - px(overlayStyle.paddingLeft) - px(overlayStyle.paddingRight);
   const innerHeight = overlay.clientHeight - px(overlayStyle.paddingTop) - px(overlayStyle.paddingBottom);
-  const maxWidth = Math.max(30, innerWidth * 0.97);
-  const maxHeight = Math.max(30, (innerHeight - px(style.marginBottom)) * 0.95);
+  const maxWidth = Math.max(30, innerWidth * 0.88);
+  const maxHeight = Math.max(30, (innerHeight - px(style.marginBottom)) * 0.88);
 
-  // The original base font size must not shrink again on repeated render.
-  if (!verseEl.dataset.baseFontSize) {
-    verseEl.dataset.baseFontSize = String(px(style.fontSize) || 17);
-  }
-  const startingSize = Math.round(Number(verseEl.dataset.baseFontSize) || 17);
-  const minimumSize = 9; // Long multi-verse passages must still fit on the card.
+  // Match the ordinary card size regardless of in-app text scaling.
+  const startingSize = Math.min(17, Math.floor(overlay.clientWidth * 17 / 300));
+  const minimumSize = 1;
   const fontFamily = style.fontFamily || 'serif';
   const lineHeightRatio = 1.65;
   let size = startingSize;
@@ -772,7 +769,8 @@ function renderCurrentVerse() {
   for (; size >= minimumSize; size--) {
     ctx.font = `bold ${size}px ${fontFamily}`;
     lines = wrapTextKoreanBalanced(ctx, currentVerse, maxWidth);
-    if (lines.length * size * lineHeightRatio <= maxHeight) break;
+    if (lines.length * size * lineHeightRatio <= maxHeight &&
+        lines.every(line => ctx.measureText(line).width <= maxWidth)) break;
   }
   size = Math.max(size, minimumSize);
   currentVerseLines = lines;
@@ -886,18 +884,17 @@ function makeCardBackCanvas(image) {
   const innerWidth = width - padLeft - padRight;
   const innerHeight = height - padTop - padBottom;
   // Use the authored size, not WebView accessibility-inflated computed pixels.
-  const social = document.documentElement.classList.contains('tpc-social');
-  const cap = social ? 22 : 17;
+  const cap = Math.min(17, Math.floor(width * 17 / 300));
   let fontSize = Math.min(cap, parseFloat(verse.style.fontSize) || cap);
-  const ratio = social ? 1.48 : 1.65;
+  const ratio = 1.65;
   const marginBottom = px(st.marginBottom);
-  const safeWidth = innerWidth * 0.96;
-  const safeHeight = (innerHeight - marginBottom) * 0.95;
+  const safeWidth = innerWidth * 0.88;
+  const safeHeight = (innerHeight - marginBottom) * 0.88;
   let lines, lineHeight;
   const source = currentVerse || verse.textContent || '';
   for (; fontSize >= 1; fontSize--) {
     ctx.font = `700 ${fontSize}px ${st.fontFamily}`;
-    lines = wrapTextKoreanSafe(ctx, source, safeWidth);
+    lines = wrapTextKoreanBalanced(ctx, source, safeWidth);
     lineHeight = fontSize * ratio;
     if (lines.length * lineHeight <= safeHeight &&
         lines.every(line => ctx.measureText(line).width <= safeWidth)) break;
