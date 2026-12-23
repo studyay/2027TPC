@@ -17,7 +17,8 @@
     /https?:\/\/(?:l\.)?(?:instagram\.com|threads\.(?:net|com)|facebook\.com)\//i.test(referrer);
   const isLine = /\bLine(?:\/|\s|$)|\bLIFF\b/i.test(ua) ||
     /^https?:\/\/(?:[^/]+\.)?(?:line\.me|line-apps\.com)(?:[:/]|$)/i.test(referrer);
-  const isSocial = isMeta || isLine;
+  const isNaver = !isKakao && !isMeta && !isLine && (/NAVER|NaverBlog|com\.nhn\.android\.blog/i.test(ua) || /^https?:\/\/(?:[^/]+\.)?(?:naver\.com|naver\.me)(?:[:/]|$)/i.test(referrer));
+  const isSocial = isMeta || isLine || isNaver;
   if (!isKakao && !isSocial) return;
 
   const endpoint = String(window.TPC_UPLOAD_URL || '').trim();
@@ -33,6 +34,7 @@
   let preparing = null;
   let statusNode = null;
   let downloadPending = false;
+  let naverImage = null;
 
   // index.js originally turns off the 3D flip on Instagram/Threads.
   // Remove that override; use a staged perspective flip, without persistent 3D text layers.
@@ -364,6 +366,53 @@
     link.remove();
   }
 
+  // NAVER Blog: share the actual PNG on a fresh user gesture.
+  async function prepareNaverImage() {
+    const key = signature();
+    if (naverImage?.key === key) return naverImage;
+    const blob = await renderPngBlob();
+    if (signature() !== key) throw new Error('카드 크기가 변경되었습니다. 다시 눌러 주세요.');
+    naverImage = {key, blob};
+    return naverImage;
+  }
+  function warmNaver() {
+    prepareNaverImage().catch(() => {});
+    warmUp();
+  }
+  async function shareNaver() {
+    const key = signature();
+    const image = naverImage?.key === key ? naverImage : null;
+    const original = cached?.key === key ? new URL(cached.url) : null;
+    if (original) original.searchParams.delete('download');
+    try {
+      if (image && navigator.share) {
+        const file = new File([image.blob], '2027_card.png', {type:'image/png'});
+        if (!navigator.canShare || navigator.canShare({files:[file]})) {
+          await navigator.share({files:[file]});
+          return;
+        }
+      }
+      if (original && navigator.share) {
+        await navigator.share({url:original.href});
+        return;
+      }
+    } catch (e) {
+      if (e.name === 'AbortError') return;
+    }
+    if (original) { window.location.assign(original.href); return; }
+    status('이미지 준비 중...');
+    try {
+      await prepareNaverImage();
+      if (!navigator.share) {
+        const url = new URL(await prepareDownload());
+        url.searchParams.delete('download');
+        window.location.assign(url.href);
+      } else {
+        status('이미지가 준비되었습니다. 다운로드 버튼을 다시 눌러 주세요.');
+      }
+    } catch(e) { status('이미지 준비 실패. 다시 눌러 주세요.'); }
+  }
+
   // Button is always a download action; no copied links or long modal.
   document.addEventListener('click', event => {
     const button = event.target?.closest?.('#downloadBtn');
@@ -378,6 +427,13 @@
     event.stopPropagation();
     event.stopImmediatePropagation();
 
+    if (isNaver) {
+      if (downloadPending) return;
+      downloadPending = true;
+      status('');
+      shareNaver().finally(() => { downloadPending = false; });
+      return;
+    }
     if (fontReady && cached?.key === signature() && cached.url) {
       status('');
       launchDownload(cached.url);
@@ -454,6 +510,10 @@
       }, true);
     }
 
+    if (isNaver) {
+      const button = document.getElementById('downloadBtn');
+      if (button) button.textContent = '다운로드';
+    }
     if (isLine) {
       const button = document.getElementById('downloadBtn');
       if (button) button.textContent = 'LINE으로 받기';
@@ -461,16 +521,17 @@
 
     // Start background upload immediately, even before the front is flipped.
     // The preparation promise also gates early taps on the download button.
-    warmUp();
+    if (isNaver) warmNaver();
+    else warmUp();
 
     if (isSocial) {
       window.addEventListener('resize', () => {
         cached = null;
         if (typeof renderCurrentVerse === 'function') renderCurrentVerse();
-        // Do not immediately upload another image on every resize event.
+        if (isNaver) { clearTimeout(window.__tpcNaverResize); window.__tpcNaverResize = setTimeout(warmNaver, 300); }
       });
     }
   });
 
-  window.__TPC_SAVE_FIX = 'mobile-v9-line-native-chat';
+  window.__TPC_SAVE_FIX = 'mobile-v11-naver-direct-share';
 })();
